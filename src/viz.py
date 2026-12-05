@@ -185,3 +185,58 @@ def plot_regime_timeline(
         mark_events(a, events, window=None)
         a.spines[["top", "right"]].set_visible(False)
     return fig
+
+
+# ------------------------------------------------------------------------------ phase 4
+
+def plot_fold_detection(
+    detail: dict,
+    event: FailureEvent,
+    window: str | pd.Timedelta = PRE_FAILURE_WINDOW,
+    title: str = "",
+) -> plt.Figure:
+    """Cycle de test d'un pli : score, seuil, alertes retenues, fenêtre pré-panne et panne.
+
+    ``detail`` est une entrée de ``StudyResult.detail`` (clés ``score``, ``seuil``, ``alertes``).
+    """
+    score, thr, alerts = detail["score"], detail["seuil"], detail["alertes"]
+    fig, ax = plt.subplots(figsize=(13, 3.6))
+    ax.plot(score.index, score, lw=0.6, color="#333", label="score")
+    if np.isscalar(thr):
+        ax.axhline(thr, color="#E45756", lw=1, ls="--", label="seuil")
+    else:
+        ax.plot(thr.index, thr, color="#E45756", lw=1, ls="--", label="seuil (par régime)")
+    hit = alerts.to_numpy(dtype=bool)
+    ax.scatter(score.index[hit], score[hit], s=8, color="#E45756", zorder=3, label="alerte retenue")
+    ax.axvspan(event.failure_time - pd.Timedelta(window), event.failure_time,
+               color=PRE_FAILURE_COLOR, alpha=0.3, lw=0, label="fenêtre pré-panne")
+    ax.axvline(event.failure_time, color=FAILURE_COLOR, lw=1.2, label="panne")
+    ax.set_ylabel("score d'anomalie")
+    ax.set_title(title)
+    ax.legend(loc="upper left", fontsize=8, frameon=False, ncols=5)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    return fig
+
+
+def plot_ablation(summary: pd.DataFrame, max_fa: float = 1.0) -> plt.Figure:
+    """Effet du filtre : rappel et fausses alertes par jour, par détecteur et par configuration."""
+    configs = list(dict.fromkeys(summary.index.get_level_values("config")))
+    detectors = list(dict.fromkeys(summary.index.get_level_values("detecteur")))
+    fig, axes = plt.subplots(2, 1, figsize=(13, 7), sharex=True)
+    width = 0.8 / len(configs)
+    x = np.arange(len(detectors))
+    shades = plt.cm.Greys(np.linspace(0.25, 0.85, len(configs)))
+    for ax, col, label in zip(axes, ("rappel", "fa_par_jour"), ("Rappel", "Fausses alertes par jour")):
+        for i, cfg in enumerate(configs):
+            vals = [summary.loc[(d, cfg), col] for d in detectors]
+            ax.bar(x + (i - (len(configs) - 1) / 2) * width, vals, width, color=shades[i], label=cfg)
+        ax.set_ylabel(label)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[1].axhline(max_fa, color=FAILURE_COLOR, lw=1, ls="--")
+    axes[1].set_xticks(x, detectors, rotation=0)
+    axes[0].set_title("Ablation de la couche de filtrage (agrégé sur les plis)")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncols=3, fontsize=8, frameon=False)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    return fig
