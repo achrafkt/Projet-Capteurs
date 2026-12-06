@@ -3,9 +3,15 @@
 Pour chaque pli (une panne k testée) et chaque détecteur :
 1. le détecteur, les régimes et le z-score sont appris sur la zone ``normal`` d'entraînement ;
 2. pour chaque configuration du filtre, le **seuil est choisi sur l'entraînement uniquement** :
-   c'est le plus petit quantile q des scores d'entraînement tel que le taux d'épisodes
-   d'alerte reste ≤ ``MAX_FALSE_ALARMS_PER_DAY`` par jour ;
+   c'est le plus petit quantile q des scores d'entraînement tel que la charge d'alerte
+   reste ≤ ``MAX_FALSE_ALARMS_PER_DAY`` par jour ;
 3. le cycle de test est évalué **par épisodes** : TP, FP, délai d'anticipation, PR-AUC par point.
+
+Règles de comptage (journal du protocole, 2026-12-06) :
+- un épisode est TP s'il touche la fenêtre pré-panne **et** commence au plus ``2 W`` avant t_f ;
+- un épisode FP compte une fausse alerte **par jour entamé** de durée (``episode_load``) ;
+- la précision se calcule par panne : pannes détectées / (pannes détectées + FP) ;
+- la part du temps normal passée en alerte (``alerte_normal_pct``) est publiée à côté.
 
 Les épisodes, métriques et agrégations suivent la lettre du protocole. Rien n'est ajusté
 sur un cycle de test.
@@ -74,6 +80,26 @@ def episode_bounds(mask: np.ndarray, merge_steps: int) -> tuple[np.ndarray, np.n
 
 def count_episodes(mask: np.ndarray, merge_steps: int) -> int:
     return int(episode_bounds(mask, merge_steps)[0].size)
+
+
+def episode_load(starts: np.ndarray, ends: np.ndarray, step: pd.Timedelta, unit: pd.Timedelta = ONE_DAY) -> int:
+    """Charge d'alerte : chaque épisode compte pour une alerte **par jour entamé** de durée.
+
+    Un épisode de 20 min compte 1, un épisode continu de 4 semaines compte 28. Sans cette règle,
+    un détecteur en alerte permanente ne produit qu'un épisode et paraît presque sans fausse
+    alerte (constat de la phase 4 sur CUSUM). Opérationnellement, une alarme qui reste allumée
+    est reconsidérée chaque jour par l'opérateur : elle lui coûte une alerte par jour.
+    """
+    if starts.size == 0:
+        return 0
+    durations = (ends - starts + 1) * step
+    return int(np.sum(np.ceil(durations / unit)))
+
+
+def alarm_load(mask: np.ndarray, merge_steps: int, step: pd.Timedelta) -> int:
+    """``episode_load`` des épisodes d'un masque d'alertes."""
+    starts, ends = episode_bounds(mask, merge_steps)
+    return episode_load(starts, ends, step)
 
 
 # ------------------------------------------------------------------------------ plis
@@ -150,7 +176,10 @@ def choose_threshold(
     max_fa: float = MAX_FALSE_ALARMS_PER_DAY,
     min_points: int = MIN_REGIME_TRAIN_POINTS,
 ):
-    """Plus petit quantile dont le taux d'épisodes d'entraînement est ≤ ``max_fa`` par jour.
+    """Plus petit quantile dont la charge d'alerte d'entraînement est ≤ ``max_fa`` par jour.
+
+    La charge compte une alerte par jour entamé de chaque épisode (``episode_load``), comme
+    les fausses alertes du test : le seuil et l'évaluation mesurent la même chose.
 
     Retourne ``(q, seuil, taux_entrainement_par_jour, contrainte_respectee)``. Si aucun
     quantile de la grille ne respecte la contrainte, on garde le plus élevé et on le signale.
@@ -166,7 +195,7 @@ def choose_threshold(
         with np.errstate(invalid="ignore"):
             raw = finite & (score > thr)
         alerts = apply_filter(raw, cfg, ctx.exceed, transitions, evaluable)
-        rate = count_episodes(alerts, merge_steps) / days
+        rate = alarm_load(alerts, merge_steps, step) / days
         if rate <= max_fa:
             return q, thr, rate, True
     return grid[-1], thr, rate, False
@@ -200,15 +229,18 @@ def evaluate_fold(
 
     early = (t >= event.failure_time - 2 * window) & (t < event.failure_time - window)
     early_cum = np.concatenate(([0], np.cumsum(early)))
+    earliest_tp_start = event.failure_time - 2 * window
     tp = fp = early_fp = 0
     first_tp_start = None
     for s, e in zip(starts, ends):
         span = z[s:e + 1]
-        if (span == "pre_failure").any():
+        # TP : l'épisode touche la fenêtre ET commence au plus W avant elle (soit 2 W avant t_f).
+        # Un épisode déjà en cours plus tôt n'annonce pas cette panne : il était là avant.
+        if (span == "pre_failure").any() and t[s] >= earliest_tp_start:
             tp += 1
             first_tp_start = t[s] if first_tp_start is None else min(first_tp_start, t[s])
         elif (span == "normal").any():
-            fp += 1
+            fp += episode_load(np.array([s]), np.array([e]), step)
             early_fp += int(early_cum[e + 1] - early_cum[s] > 0)
 
     detected = tp > 0
@@ -220,13 +252,15 @@ def evaluate_fold(
     y = (z == "pre_failure")[in_eval]
     pr_auc = average_precision_score(y, score[sl][in_eval]) if 0 < y.sum() < y.size else np.nan
 
+    normal = z == "normal"
     metrics = {
         "tp": tp,
         "fp": fp,
         "early_fp": early_fp,
         "detectee": int(detected),
         "delai_h": delay_h,
-        "jours_normal": float((z == "normal").sum() * step / ONE_DAY),
+        "jours_normal": float(normal.sum() * step / ONE_DAY),
+        "jours_alerte_normal": float((a & normal).sum() * step / ONE_DAY),
         "pr_auc": pr_auc,
         "prevalence": float(y.mean()) if y.size else np.nan,
     }
@@ -304,6 +338,7 @@ def summarise(folds: pd.DataFrame, max_fa: float = MAX_FALSE_ALARMS_PER_DAY) -> 
         detectees=("detectee", "sum"),
         pannes=("detectee", "size"),
         jours_normal=("jours_normal", "sum"),
+        jours_alerte_normal=("jours_alerte_normal", "sum"),
         delai_med_h=("delai_h", "median"),
         delai_min_h=("delai_h", "min"),
         delai_max_h=("delai_h", "max"),
@@ -311,13 +346,17 @@ def summarise(folds: pd.DataFrame, max_fa: float = MAX_FALSE_ALARMS_PER_DAY) -> 
         prevalence=("prevalence", "mean"),
         plis_contrainte_train=("contrainte_ok", "sum"),
     )
-    s["precision"] = s["tp"] / (s["tp"] + s["fp"]).replace(0, np.nan)
+    # Précision par panne : plusieurs épisodes dans la même fenêtre ne comptent qu'une fois,
+    # sinon un filtre qui découpe une alerte en morceaux gonfle la précision.
+    s["precision"] = s["detectees"] / (s["detectees"] + s["fp"]).replace(0, np.nan)
     s["rappel"] = s["detectees"] / s["pannes"]
     denom = (s["precision"] + s["rappel"]).replace(0, np.nan)
     s["f1"] = (2 * s["precision"] * s["rappel"] / denom).fillna(0.0)
     s["fa_par_jour"] = s["fp"] / s["jours_normal"]
+    s["alerte_normal_pct"] = 100 * s["jours_alerte_normal"] / s["jours_normal"].replace(0, np.nan)
     s["respecte_contrainte"] = s["fa_par_jour"] <= max_fa
-    columns = ["precision", "rappel", "f1", "fa_par_jour", "respecte_contrainte", "tp", "fp", "early_fp",
+    columns = ["precision", "rappel", "f1", "fa_par_jour", "alerte_normal_pct", "respecte_contrainte",
+               "tp", "fp", "early_fp",
                "detectees", "pannes", "delai_med_h", "delai_min_h", "delai_max_h", "pr_auc",
                "prevalence", "jours_normal", "plis_contrainte_train"]
     return s[columns]
