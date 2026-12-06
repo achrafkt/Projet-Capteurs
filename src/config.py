@@ -74,4 +74,8 @@ COHERENCE_MIN_SENSORS = 3    # nombre minimal de capteurs déviants simultanéme
 MIN_REGIME_TRAIN_POINTS = 100  # en dessous, un régime utilise le seuil global
 THRESHOLD_GRID = (0.50, 0.99995, 150)  # quantiles testés pour le seuil : début, fin, nombre
 
+# Signaux précurseurs (notebook 05) : fixés a priori (journal du protocole, 2026-12-06)
+PRECURSOR_REGIME_KS = (2, 3)  # nombres de régimes appris dans chaque pli
+PRECURSOR_ALERT = "24h"       # durée de l'alerte après chaque entrée (définition B)
+
 RANDOM_STATE = 42
