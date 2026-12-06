@@ -77,5 +77,7 @@ THRESHOLD_GRID = (0.50, 0.99995, 150)  # quantiles testés pour le seuil : débu
 # Signaux précurseurs (notebook 05) : fixés a priori (journal du protocole, 2026-12-06)
 PRECURSOR_REGIME_KS = (2, 3)  # nombres de régimes appris dans chaque pli
 PRECURSOR_ALERT = "24h"       # durée de l'alerte après chaque entrée (définition B)
+PRECURSOR_N_SENSORS = 3       # capteurs retenus dans chaque pli (précurseur « capteurs choisis »)
+PRECURSOR_SENSOR_CONFIGS = ("complet", "brut")  # configuration principale, puis secondaire
 
 RANDOM_STATE = 42

@@ -1,4 +1,9 @@
-"""Phase 5 : précurseur « entrée en régime non nominal » (journal du protocole, 2026-12-06).
+"""Phase 5 : signaux précurseurs (journal du protocole, 2026-12-06).
+
+Deux précurseurs : « entrée en régime non nominal » (ci-dessous) et « capteurs choisis dans le
+pli » (fin du module).
+
+**Entrée en régime non nominal.**
 
 Les régimes sont appris dans chaque pli (``RegimeModel(n_regimes=k).fit(X[train])``) puis
 confirmés (``confirm_regimes``, 1 h), comme en phase 4. Le régime nominal est le régime 0,
@@ -26,6 +31,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
+from sklearn.metrics import average_precision_score
 
 from src.config import (
     ALERT_MERGE_GAP,
@@ -33,20 +39,26 @@ from src.config import (
     MAX_FALSE_ALARMS_PER_DAY,
     PRE_FAILURE_WINDOW,
     PRECURSOR_ALERT,
+    PRECURSOR_N_SENSORS,
     PRECURSOR_REGIME_KS,
+    PRECURSOR_SENSOR_CONFIGS,
 )
+from src.detection import MADDetector, RobustZ
 from src.evaluation import (
     ONE_DAY,
     FoldContext,
     StudyResult,
     alarm_load,
+    build_context,
+    choose_threshold,
     episode_bounds,
     evaluate_fold,
     merge_steps_for,
+    quantile_grid,
     summarise,
 )
 from src.events import FailureEvent, lofo_folds
-from src.filtering import FilterConfig
+from src.filtering import FilterConfig, ablation_configs
 from src.regimes import RegimeModel, confirm_regimes
 
 NOMINAL = 0
@@ -106,10 +118,15 @@ def precursor_name(n_regimes: int, definition: str) -> str:
     return f"entree_regime_k{n_regimes}_{definition}"
 
 
+def in_block(sensor: str, block_range: tuple[int, int] = BLOCK_RANGE) -> bool:
+    """``True`` si le capteur appartient au bloc ``sensor_14``–``sensor_33``."""
+    lo, hi = block_range
+    return lo <= int(sensor.rsplit("_", 1)[1]) <= hi
+
+
 def block_profile(model: RegimeModel, X: pd.DataFrame, labels: pd.Series) -> pd.Series:
     """Médiane, par régime, du z-score robuste des capteurs du bloc 14–33 (vérification seulement)."""
-    lo, hi = BLOCK_RANGE
-    block = [c for c in model.features_ if lo <= int(c.rsplit("_", 1)[1]) <= hi]
+    block = [c for c in model.features_ if in_block(c)]
     prof = model.profile(X, labels)
     if not block:
         return pd.Series(np.nan, index=prof.columns)
@@ -224,3 +241,125 @@ def run_precursor_lofo(
         folds=folds, summary=summarise(folds, max_fa), detail=detail,
         profiles=pd.DataFrame(profiles),
     )
+
+
+# ======================================================================================
+# Second précurseur : capteurs choisis dans le pli (journal du protocole, 2026-12-06)
+# ======================================================================================
+#
+# Dans chaque pli, les capteurs sont classés par PR-AUC de |z| (fenêtres pré-panne contre zone
+# normale des cycles d'entraînement), les ``n`` meilleurs sont retenus, et le score est le
+# max de leur |z| : c'est le détecteur MAD de la phase 4 restreint à ces capteurs. Le seuil
+# est choisi comme en phase 4 (``choose_threshold``). Écart assumé à la section 3 : les
+# fenêtres pré-panne des cycles d'entraînement servent au classement ; celle du cycle de test
+# n'est jamais vue.
+
+
+def rank_sensors(X: pd.DataFrame, normal: np.ndarray, pre: np.ndarray) -> pd.DataFrame:
+    """Classe les capteurs par PR-AUC de |z| : ``pre`` (positifs) contre ``normal`` (négatifs).
+
+    Le z-score (``RobustZ`` de la phase 4) est ajusté sur ``X[normal]`` uniquement. Les pas
+    manquants d'un capteur sont ignorés pour ce capteur (pas d'imputation à 0, qui fabriquerait
+    des négatifs parfaits). Ordre : PR-AUC décroissante, puis nom (ex æquo). Un capteur sans
+    positif ou sans négatif valide a une PR-AUC manquante et passe en dernier.
+    """
+    normal, pre = np.asarray(normal, dtype=bool), np.asarray(pre, dtype=bool)
+    z = RobustZ().fit(X[normal])
+    Z = ((X[z.features_] - z.median_) / z.scale_).clip(-z.clip, z.clip).abs()
+    rows = []
+    for c in z.features_:
+        ok = Z[c].notna().to_numpy()
+        pos, neg = ok & pre, ok & normal & ~pre
+        y = np.concatenate([np.ones(pos.sum()), np.zeros(neg.sum())])
+        s = np.concatenate([Z[c].to_numpy()[pos], Z[c].to_numpy()[neg]])
+        ap = average_precision_score(y, s) if pos.any() and neg.any() else np.nan
+        rows.append({"capteur": c, "pr_auc": ap, "prevalence": y.mean() if y.size else np.nan,
+                     "n_pos": int(pos.sum()), "n_neg": int(neg.sum())})
+    out = pd.DataFrame(rows)
+    out["_na"] = out["pr_auc"].isna()
+    out = out.sort_values(["_na", "pr_auc", "capteur"], ascending=[True, False, True], kind="stable")
+    out = out.drop(columns="_na").reset_index(drop=True)
+    out.insert(0, "rang", np.arange(1, len(out) + 1))
+    out["bloc_14_33"] = out["capteur"].map(in_block)
+    return out
+
+
+def selected_sensors_name(n: int = PRECURSOR_N_SENSORS) -> str:
+    return f"capteurs_pli_top{n}"
+
+
+@dataclass
+class SelectionResult(StudyResult):
+    selection: pd.DataFrame = field(default_factory=pd.DataFrame)  # capteurs retenus, par pli
+
+
+def run_selected_sensors_lofo(
+    X: pd.DataFrame,
+    zones: pd.Series,
+    cycles: pd.Series,
+    events: list[FailureEvent],
+    n_sensors: int = PRECURSOR_N_SENSORS,
+    config_names: tuple[str, ...] = PRECURSOR_SENSOR_CONFIGS,
+    chronological: bool = False,
+    window: str = PRE_FAILURE_WINDOW,
+    merge_gap: str = ALERT_MERGE_GAP,
+    max_fa: float = MAX_FALSE_ALARMS_PER_DAY,
+    verbose: bool = True,
+) -> SelectionResult:
+    """Évalue le précurseur « capteurs choisis dans le pli » en LOFO (ou en chronologique).
+
+    Le pool de classement est obtenu avec ``lofo_folds`` en comptant les fenêtres pré-panne comme
+    zone d'entraînement : il a donc exactement la purge de 24 h et la règle chronologique du
+    protocole. Le z-score, le seuil, les régimes et le filtre restent appris sur la zone
+    ``normal`` d'entraînement seule, comme en phase 4.
+    """
+    by_name = {c.name: c for c in ablation_configs()}
+    configs = [by_name[n] for n in config_names]
+    step = X.index.to_series().diff().median()
+    merge_steps = merge_steps_for(step, merge_gap)
+    grid = quantile_grid()
+    zone_values = zones.to_numpy()
+    excluded = zone_values == "excluded"
+    regime_ks = tuple(sorted({c.transition_k for c in configs} | {c.regime_k for c in configs if c.regime_k}))
+    name = selected_sensors_name(n_sensors)
+    pooled = zones.replace("pre_failure", "normal")
+
+    rows, selection, detail = [], [], {}
+    folds = lofo_folds(zones, cycles, events, chronological=chronological)
+    pools = lofo_folds(pooled, cycles, events, chronological=chronological)
+    for (k, train_s, test_s), (k2, pool_s, _) in zip(folds, pools):
+        assert k == k2
+        train, test = train_s.to_numpy(), test_s.to_numpy()
+        pre = pool_s.to_numpy() & (zone_values == "pre_failure")
+        event = events[k - 1]
+        if verbose:
+            print(f"pli {k} : {int(train.sum())} pas normaux, {int(pre.sum())} pas pré-panne d'entraînement")
+
+        ranking = rank_sensors(X, train, pre)
+        chosen = ranking["capteur"].head(n_sensors).tolist()
+        selection.append(ranking.head(n_sensors).assign(pli=k))
+
+        ctx = build_context(X, k, train, test, regime_ks=regime_ks)
+        detector = MADDetector().fit(X.loc[train, chosen])
+        score = detector.score(X[chosen], reset=excluded).to_numpy()
+        for cfg in configs:
+            q, thr, train_rate, ok = choose_threshold(score, ctx, cfg, grid, merge_steps, step, max_fa)
+            metrics, alerts = evaluate_fold(
+                score, thr, ctx, cfg, zone_values, X.index, event, step, merge_steps, window
+            )
+            rows.append({
+                "detecteur": name, "config": cfg.name, "pli": k, **metrics,
+                "quantile": q, "fa_entrainement_par_jour": train_rate, "contrainte_ok": ok,
+                "capteurs": " ".join(chosen),
+                "capteurs_bloc_14_33": int(sum(in_block(c) for c in chosen)),
+            })
+            detail[(name, cfg.name, k)] = {
+                "score": pd.Series(score[test], index=X.index[test]),
+                "seuil": thr if np.isscalar(thr) else pd.Series(np.asarray(thr)[test], index=X.index[test]),
+                "alertes": pd.Series(alerts, index=X.index[test]),
+            }
+
+    folds_df = pd.DataFrame(rows)
+    sel = pd.concat(selection, ignore_index=True)
+    sel = sel[["pli", "rang", "capteur", "bloc_14_33", "pr_auc", "prevalence", "n_pos", "n_neg"]]
+    return SelectionResult(folds=folds_df, summary=summarise(folds_df, max_fa), detail=detail, selection=sel)

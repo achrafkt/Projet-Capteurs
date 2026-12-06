@@ -181,3 +181,102 @@ def test_run_precursor_lofo_chronologique_saute_le_premier_pli():
     res = run_precursor_lofo(X, zones, cycles, events, regime_ks=(2,), definitions=("A",),
                              chronological=True, verbose=False)
     assert set(res.folds["pli"]) == {2, 3, 4}
+
+
+# ================================================================== capteurs choisis dans le pli
+
+from src.precursors import in_block, rank_sensors, run_selected_sensors_lofo, selected_sensors_name  # noqa: E402
+
+
+def test_in_block():
+    assert in_block("sensor_14") and in_block("sensor_33")
+    assert not in_block("sensor_13") and not in_block("sensor_34")
+
+
+def _ranking_frame(n=400, seed=0):
+    rng = np.random.default_rng(seed)
+    idx = pd.date_range("2018-04-01", periods=n, freq="10min")
+    pre = np.zeros(n, dtype=bool)
+    pre[300:] = True
+    X = pd.DataFrame(100 + rng.normal(size=(n, 5)), index=idx,
+                     columns=["sensor_03", "sensor_01", "sensor_02", "sensor_20", "sensor_40"])
+    X.loc[pre, "sensor_20"] += 30   # très net
+    X.loc[pre, "sensor_40"] += 3    # net
+    X.loc[pre, "sensor_01"] += 1    # faible
+    return X, ~pre, pre
+
+
+def test_rank_sensors_ordonne_par_pr_auc():
+    X, normal, pre = _ranking_frame()
+    r = rank_sensors(X, normal, pre)
+    assert r["capteur"].tolist()[:3] == ["sensor_20", "sensor_40", "sensor_01"]
+    assert r["rang"].tolist() == [1, 2, 3, 4, 5]
+    assert r["pr_auc"].iloc[0] == pytest.approx(1.0)
+    assert r["bloc_14_33"].tolist()[:2] == [True, False]
+    assert (r["n_pos"] == 100).all() and (r["n_neg"] == 300).all()
+
+
+def test_rank_sensors_ex_aequo_par_nom_et_capteur_vide_en_dernier():
+    X, normal, pre = _ranking_frame()
+    X["sensor_02"] = X["sensor_03"]          # deux capteurs identiques : ex æquo
+    X["sensor_01"] = np.nan                  # aucun pas valide : PR-AUC manquante
+    r = rank_sensors(X, normal, pre).set_index("capteur")
+    assert r.loc["sensor_02", "rang"] == r.loc["sensor_03", "rang"] - 1
+    assert r.loc["sensor_01", "rang"] == 5 and np.isnan(r.loc["sensor_01", "pr_auc"])
+
+
+def test_rank_sensors_ignore_les_pas_manquants():
+    X, normal, pre = _ranking_frame()
+    X.loc[X.index[:50], "sensor_40"] = np.nan
+    r = rank_sensors(X, normal, pre).set_index("capteur")
+    assert r.loc["sensor_40", "n_neg"] == 250 and r.loc["sensor_40", "n_pos"] == 100
+
+
+def _drift_study():
+    from tests.test_evaluation import synthetic_study
+    X, status = synthetic_study()
+    events = extract_failure_events(status)
+    zones, cycles = protocol_at_resolution(status, events, "10min", "48h")
+    return X, status, events, zones, cycles
+
+
+def test_run_selected_sensors_lofo_de_bout_en_bout():
+    X, status, events, zones, cycles = _drift_study()
+    res = run_selected_sensors_lofo(X, zones, cycles, events, verbose=False)
+    name = selected_sensors_name()
+    # La dérive touche sensor_00 à 02 : ce sont les capteurs retenus dans chaque pli.
+    sel = res.selection
+    assert set(sel["pli"]) == {1, 2, 3, 4}
+    for _, g in sel.groupby("pli"):
+        assert sorted(g["capteur"]) == ["sensor_00", "sensor_01", "sensor_02"]
+        assert (g["n_pos"] > 0).all()
+    s = res.summary
+    assert set(s.index.get_level_values("config")) == {"complet", "brut"}
+    best = s.loc[(name, "complet")]
+    assert best["rappel"] >= 0.75 and 0 < best["delai_med_h"] <= 48
+    assert res.folds["contrainte_ok"].all()
+    assert (res.folds["capteurs_bloc_14_33"] == 0).all()
+
+
+def test_selection_ne_voit_pas_la_fenetre_du_cycle_de_test():
+    """Changer les données pré-panne du cycle de test ne change ni le classement ni les positifs."""
+    X, status, events, zones, cycles = _drift_study()
+    ref = run_selected_sensors_lofo(X, zones, cycles, events, config_names=("brut",), verbose=False)
+    X2 = X.copy()
+    test_pre = ((cycles == 2) & (zones == "pre_failure")).to_numpy()
+    X2.loc[test_pre, "sensor_05"] += 500     # signal énorme, mais seulement dans le cycle testé
+    alt = run_selected_sensors_lofo(X2, zones, cycles, events, config_names=("brut",), verbose=False)
+    a = ref.selection[ref.selection["pli"] == 2].reset_index(drop=True)
+    b = alt.selection[alt.selection["pli"] == 2].reset_index(drop=True)
+    pd.testing.assert_frame_equal(a, b)
+
+
+def test_selection_chronologique_ne_voit_que_les_cycles_anterieurs():
+    X, status, events, zones, cycles = _drift_study()
+    res = run_selected_sensors_lofo(X, zones, cycles, events, config_names=("brut",),
+                                    chronological=True, verbose=False)
+    sel = res.selection
+    assert set(sel["pli"]) == {2, 3, 4}
+    n_pos = sel.groupby("pli")["n_pos"].first()
+    # Une fenêtre de 48 h (288 pas) par panne antérieure, moins la purge du pli testé.
+    assert n_pos.loc[2] <= 288 and n_pos.loc[3] > n_pos.loc[2] and n_pos.loc[4] > n_pos.loc[3]
