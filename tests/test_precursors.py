@@ -4,7 +4,9 @@ import pytest
 
 from src.evaluation import protocol_at_resolution
 from src.events import extract_failure_events
+from src.events import FailureEvent
 from src.precursors import (
+    alert_episodes,
     precursor_mask,
     precursor_name,
     regime_entries,
@@ -107,6 +109,16 @@ def test_masque_causal(definition):
     for n in (10, 57, 123, len(values) // 2):
         part = precursor_mask(labels.iloc[:n], (1, 2), definition, "2h").to_numpy()
         assert (part == full[:n]).all()
+
+
+def test_alert_episodes_en_heures_avant_la_panne():
+    idx = pd.date_range("2018-04-01", periods=12, freq="1h")
+    alerts = pd.Series([0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0, 0], index=idx, dtype=bool)
+    event = FailureEvent(1, idx[11], None, None)
+    ep = alert_episodes(alerts, event, merge_gap="30min")
+    assert ep["debut_h_avant_tf"].tolist() == [10.0, 4.0]
+    assert ep["fin_h_avant_tf"].tolist() == [8.0, 1.0]
+    assert ep["duree_h"].tolist() == [2.0, 3.0]
 
 
 # ------------------------------------------------------------------------- de bout en bout

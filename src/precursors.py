@@ -40,6 +40,7 @@ from src.evaluation import (
     FoldContext,
     StudyResult,
     alarm_load,
+    episode_bounds,
     evaluate_fold,
     merge_steps_for,
     summarise,
@@ -113,6 +114,27 @@ def block_profile(model: RegimeModel, X: pd.DataFrame, labels: pd.Series) -> pd.
     if not block:
         return pd.Series(np.nan, index=prof.columns)
     return prof.loc[block].median()
+
+
+def alert_episodes(
+    alerts: pd.Series, event: FailureEvent, merge_gap: str = ALERT_MERGE_GAP
+) -> pd.DataFrame:
+    """Épisodes d'un masque d'alertes du cycle de test, en heures avant ``t_f`` (diagnostic).
+
+    ``alerts`` : la série ``alertes`` de ``StudyResult.detail`` (déjà restreinte aux zones
+    évaluées). ``fin_h_avant_tf`` est la fin du dernier pas en alerte.
+    """
+    step = alerts.index.to_series().diff().median()
+    starts, ends = episode_bounds(alerts.to_numpy(dtype=bool), merge_steps_for(step, merge_gap))
+    hour = pd.Timedelta(1, "h")
+    t0, t1 = alerts.index[starts], alerts.index[ends] + step
+    return pd.DataFrame({
+        "debut": t0,
+        "fin": t1,
+        "debut_h_avant_tf": (event.failure_time - t0) / hour,
+        "fin_h_avant_tf": (event.failure_time - t1) / hour,
+        "duree_h": (t1 - t0) / hour,
+    })
 
 
 # ----------------------------------------------------------------------------- pipeline
