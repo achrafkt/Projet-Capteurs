@@ -125,6 +125,19 @@ def test_cusum_est_causal():
     np.testing.assert_allclose(prefix.to_numpy(), full.iloc[:350].to_numpy())
 
 
+def test_cusum_redescend_apres_un_pic_grace_a_l_oubli():
+    """Après un écart bref mais fort, la somme doit revenir près de zéro en moins de 2 jours."""
+    X = _normal_frame(n=1200)
+    Y = X.iloc[:800].copy()
+    Y.iloc[200:230, :3] += 300  # 5 h de forte anomalie, puis retour à la normale
+    oubli = CUSUMDetector().fit(X).score(Y)
+    classique = CUSUMDetector(half_life=None).fit(X).score(Y)
+    pic = oubli.iloc[200:240].max()
+    assert pic > 20
+    assert oubli.iloc[230 + 288] < 0.05 * pic          # 48 h plus tard : quasi revenu à zéro
+    assert classique.iloc[230 + 288] > 0.5 * classique.iloc[200:240].max()  # sans oubli : bloqué
+
+
 def test_cusum_plafonne():
     X = _normal_frame()
     det = CUSUMDetector(cap=10.0).fit(X)

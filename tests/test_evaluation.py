@@ -5,6 +5,7 @@ import pytest
 from src.detection import default_detectors
 from src.evaluation import (
     FoldContext,
+    alarm_load,
     choose_threshold,
     count_episodes,
     episode_bounds,
@@ -85,6 +86,38 @@ def test_evaluate_fold_delai_borne_a_la_fenetre_et_panne_manquee():
     assert m["detectee"] == 0 and np.isnan(m["delai_h"]) and m["tp"] == 0
 
 
+def test_episode_long_compte_une_fausse_alerte_par_jour_entame():
+    one_day = 144
+    assert alarm_load(b("1" * 3), 3, STEP) == 1                      # 30 min : 1
+    assert alarm_load(np.ones(one_day, dtype=bool), 3, STEP) == 1     # 24 h pile : 1
+    assert alarm_load(np.ones(one_day + 1, dtype=bool), 3, STEP) == 2  # 24 h 10 : 2
+    assert alarm_load(np.ones(28 * one_day, dtype=bool), 3, STEP) == 28
+
+
+def test_alerte_deja_en_cours_avant_2w_n_est_pas_un_tp():
+    """Un épisode qui touche la fenêtre mais commence plus de 2 W avant t_f est un FP."""
+    idx, zones, event, ctx = _handmade_fold()  # W = 12 pas, 2 W avant t_f = pas 18
+    score = np.zeros(60)
+    score[10:40] = 5  # commence au pas 10, avant le pas 18
+    m, _ = evaluate_fold(score, 1.0, ctx, FilterConfig("brut"), zones, idx, event, STEP, 3, window="2h")
+    assert m["tp"] == 0 and m["detectee"] == 0 and m["fp"] == 1
+    assert m["jours_alerte_normal"] == pytest.approx(20 * 10 / 1440)
+
+
+def test_fausse_alerte_continue_pesee_par_sa_duree():
+    """Une alerte continue de 3 jours en zone normale coûte 3 fausses alertes, pas 1."""
+    n = 6 * 144
+    idx = pd.date_range("2018-04-01", periods=n, freq="10min")
+    zones = np.array(["normal"] * (n - 12) + ["pre_failure"] * 12, dtype=object)
+    event = FailureEvent(1, idx[-1] + STEP, idx[-1] + 2 * STEP, idx[-1] + 3 * STEP)
+    ctx = FoldContext(1, np.zeros(n, dtype=bool), np.ones(n, dtype=bool), np.zeros(n),
+                      {2: np.zeros(n, dtype=int)}, {2: np.zeros(n, dtype=bool)})
+    score = np.zeros(n)
+    score[144:4 * 144] = 5
+    m, _ = evaluate_fold(score, 1.0, ctx, FilterConfig("brut"), zones, idx, event, STEP, 3, window="2h")
+    assert m["fp"] == 3 and m["tp"] == 0
+
+
 def test_evaluate_fold_ignore_les_scores_nan():
     idx, zones, event, ctx = _handmade_fold()
     score = np.full(60, np.nan)
@@ -146,13 +179,16 @@ def test_summarise_additionne_les_plis_avant_les_ratios():
         "detecteur": ["d"] * 3, "config": ["c"] * 3, "pli": [1, 2, 3],
         "tp": [2, 0, 1], "fp": [1, 3, 0], "early_fp": [0, 1, 0],
         "detectee": [1, 0, 1], "delai_h": [10.0, np.nan, 30.0],
-        "jours_normal": [4.0, 4.0, 2.0], "pr_auc": [0.4, 0.1, 0.3], "prevalence": [0.1, 0.1, 0.1],
+        "jours_normal": [4.0, 4.0, 2.0], "jours_alerte_normal": [0.5, 1.5, 0.0],
+        "pr_auc": [0.4, 0.1, 0.3], "prevalence": [0.1, 0.1, 0.1],
         "contrainte_ok": [True, True, False],
     })
     s = summarise(folds, max_fa=0.5).loc[("d", "c")]
-    assert s["precision"] == pytest.approx(3 / 7)
+    # Précision par panne : 2 pannes détectées, 4 FP (les 2 épisodes TP du pli 1 comptent une fois).
+    assert s["precision"] == pytest.approx(2 / 6)
     assert s["rappel"] == pytest.approx(2 / 3)
-    assert s["f1"] == pytest.approx(2 * (3 / 7) * (2 / 3) / (3 / 7 + 2 / 3))
+    assert s["f1"] == pytest.approx(2 * (2 / 6) * (2 / 3) / (2 / 6 + 2 / 3))
+    assert s["alerte_normal_pct"] == pytest.approx(20.0)
     assert s["fa_par_jour"] == pytest.approx(0.4)
     assert bool(s["respecte_contrainte"]) is True
     assert s["delai_med_h"] == pytest.approx(20.0)
@@ -163,7 +199,8 @@ def test_summarise_additionne_les_plis_avant_les_ratios():
 def test_summarise_sans_alerte_donne_un_f1_nul():
     folds = pd.DataFrame({
         "detecteur": ["d"], "config": ["c"], "pli": [1], "tp": [0], "fp": [0], "early_fp": [0],
-        "detectee": [0], "delai_h": [np.nan], "jours_normal": [3.0], "pr_auc": [0.1],
+        "detectee": [0], "delai_h": [np.nan], "jours_normal": [3.0], "jours_alerte_normal": [0.0],
+        "pr_auc": [0.1],
         "prevalence": [0.1], "contrainte_ok": [True],
     })
     s = summarise(folds).loc[("d", "c")]
