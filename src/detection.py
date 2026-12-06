@@ -31,6 +31,7 @@ from src.config import (
     CUSUM_BASELINE,
     CUSUM_CAP,
     CUSUM_DRIFT,
+    CUSUM_HALF_LIFE,
     DETECT_CLIP,
     IFOREST_TREES,
     LOF_NEIGHBORS,
@@ -152,7 +153,12 @@ class CUSUMDetector(Detector):
     Après un saut de niveau, la référence rattrape le nouveau niveau en une demi-fenêtre et la
     somme redescend ; une dérive lente, qui garde un écart à sa référence, continue de cumuler.
 
-    ``S+ <- max(0, S+ + e - drift)`` et ``S- <- max(0, S- - e - drift)``, plafonnées à ``cap``.
+    ``S+ <- max(0, λ·S+ + e - drift)`` et ``S- <- max(0, λ·S- - e - drift)``, plafonnées à ``cap``.
+
+    **Oubli** ``λ = 0,5^(pas / half_life)``. Sans lui, la somme ne redescend que de ``drift``
+    par pas : après un pic à 3 700 (pli 3 de la phase 4), il faut plus de 50 jours pour revenir
+    à zéro, et le détecteur reste en alerte pendant des semaines. Avec une demi-vie de 6 h, une
+    somme revient sous 1 % de son pic en environ 40 h. ``half_life=None`` rend le CUSUM classique.
     ``reset`` (booléen par pas) remet les sommes à zéro et exclut ces pas de la référence : on
     l'utilise pour les arrêts machine (BROKEN / RECOVERING), dont les valeurs n'ont rien à voir
     avec le service normal. Sans historique, la référence vaut 0 (la médiane d'entraînement).
@@ -160,10 +166,19 @@ class CUSUMDetector(Detector):
 
     name = "cusum"
 
-    def __init__(self, drift: float = CUSUM_DRIFT, cap: float = CUSUM_CAP, baseline: str = CUSUM_BASELINE):
+    def __init__(self, drift: float = CUSUM_DRIFT, cap: float = CUSUM_CAP, baseline: str = CUSUM_BASELINE,
+                 half_life: str | None = CUSUM_HALF_LIFE):
         self.drift = drift
         self.cap = cap
         self.baseline = baseline
+        self.half_life = half_life
+
+    def _forget(self, Z: pd.DataFrame) -> float:
+        """Facteur d'oubli par pas (1 = aucun oubli)."""
+        if self.half_life is None:
+            return 1.0
+        step = Z.index.to_series().diff().median()
+        return float(0.5 ** (step / pd.Timedelta(self.half_life)))
 
     def _fit(self, X, Z):
         pass
@@ -181,6 +196,7 @@ class CUSUMDetector(Detector):
         n, p = Z.shape
         reset = np.zeros(n, dtype=bool) if reset is None else np.asarray(reset, dtype=bool)
         values = self._innovations(Z, reset)
+        lam = self._forget(Z)
         pos = np.zeros(p)
         neg = np.zeros(p)
         out = np.empty(n)
@@ -191,8 +207,8 @@ class CUSUMDetector(Detector):
                 out[i] = 0.0
                 continue
             e = values[i]
-            pos = np.minimum(np.maximum(0.0, pos + e - self.drift), self.cap)
-            neg = np.minimum(np.maximum(0.0, neg - e - self.drift), self.cap)
+            pos = np.minimum(np.maximum(0.0, lam * pos + e - self.drift), self.cap)
+            neg = np.minimum(np.maximum(0.0, lam * neg - e - self.drift), self.cap)
             out[i] = max(pos.max(), neg.max())
         return out[valid.to_numpy()]
 

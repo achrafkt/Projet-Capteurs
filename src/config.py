@@ -64,6 +64,7 @@ PCA_LIMIT_Q = 0.99           # quantile d'entraînement qui normalise T² et SPE
 BLOCK_RANGE = (14, 33)       # bloc de capteurs qui bascule en bloc (phase 3), pour la PCA séparée
 CUSUM_DRIFT = 0.5            # dérive tolérée par pas (en écarts robustes)
 CUSUM_CAP = float("inf")     # pas de plafond : un plafond crée des ex æquo au maximum
+CUSUM_HALF_LIFE = "6h"       # oubli : sans nouvel écart, la somme est divisée par 2 toutes les 6 h
 CUSUM_BASELINE = "24h"       # le CUSUM mesure l'écart à la médiane des dernières 24 h
 IFOREST_TREES = 200
 LOF_NEIGHBORS = 35
