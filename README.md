@@ -85,6 +85,6 @@ Les notebooks s'exécutent dans l'ordre : `01_eda_qualite` → `02_nettoyage` �
 | 1 | EDA et qualité (`01_eda_qualite`) | ✅ Terminé |
 | 2 | Nettoyage (`02_nettoyage`) | ✅ Terminé |
 | 3 | Segmentation des régimes (`03_regimes`) + correctifs phases 1–2 | ✅ Terminé |
-| 4 | Détection et filtre anomalie / bruit (`04_detection`) | 🔄 Comptage corrigé, notebook à relancer puis constats à rédiger |
+| 4 | Détection et filtre anomalie / bruit (`04_detection`) | ✅ Terminé : résultat négatif (F1 ≤ 0,13), voir les constats du notebook|
 | 5 | Signaux précurseurs | ⏳ À venir |
 | 6 | Rapport et soutenance | ⏳ À venir |
