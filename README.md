@@ -14,7 +14,7 @@ Détection d'anomalies et de signaux précurseurs de panne sur des séries tempo
 
 **Résultat clé de la phase 3.** Deux régimes nets ressortent : un régime nominal (79 % du temps) et un régime où le bloc `sensor_14`–`sensor_33` est bas (21 %). Ce second régime couvre 73 à 100 % de la fenêtre pré-panne de 3 pannes sur 7. Normaliser les détecteurs par régime effacerait donc ce signal. Les seuils par régime sont pour cette raison évalués en ablation, et non appliqués par défaut.
 
-**Phase 4 (terminée).** Sept détecteurs (MAD, CUSUM, PCA sur T², PCA sur SPE, PCA sur SPE à deux blocs de capteurs, Isolation Forest, LOF) sont évalués sous six configurations du filtre anomalie / bruit, en *leave-one-failure-out* sur les 7 pannes, avec un contrôle chronologique, après la correction du comptage des alertes du 2026-12-06. Résultat négatif : F1 ≤ 0,13, précision ≤ 7 %, PR-AUC proche de la prévalence (0,23 à 0,35 contre 0,27), et le filtre n'améliore pas la précision. Voir les constats du notebook `04_detection`.
+**Phase 4 (terminée).** Sept détecteurs (MAD, CUSUM, PCA sur T², PCA sur SPE, PCA sur SPE à deux blocs de capteurs, Isolation Forest, LOF) sont évalués sous six configurations du filtre anomalie / bruit, en *leave-one-failure-out* sur les 7 pannes, avec un contrôle chronologique, après la correction du comptage des alertes du 2026-12-06 et celle de la saturation du MAD du 2026-12-09. Résultat négatif : F1 ≤ 0,16 (MAD sans filtre, dont la moitié des détections arrivent moins de 20 min avant la panne), précision ≤ 9 %, PR-AUC proche de la prévalence (0,23 à 0,38 contre 0,27), et le filtre n'améliore pas la précision. Voir les constats du notebook `04_detection`.
 
 ## Données
 
@@ -85,7 +85,7 @@ Les notebooks s'exécutent dans l'ordre : `01_eda_qualite` → `02_nettoyage` �
 | 1 | EDA et qualité (`01_eda_qualite`) | ✅ Terminé |
 | 2 | Nettoyage (`02_nettoyage`) | ✅ Terminé |
 | 3 | Segmentation des régimes (`03_regimes`) + correctifs phases 1–2 | ✅ Terminé |
-| 4 | Détection et filtre anomalie / bruit (`04_detection`) | ✅ Terminé : résultat négatif (F1 ≤ 0,13), voir les constats du notebook|
+| 4 | Détection et filtre anomalie / bruit (`04_detection`) | ✅ Terminé : résultat négatif (F1 ≤ 0,16), voir les constats du notebook|
 | 5 | Signaux précurseurs (`05_precurseurs`, `05b_precurseurs_capteurs`) | ✅ Terminé : aucun précurseur fiable (régime 2/7 ; capteurs du pli jusqu'à 5/7 mais plus d'1 fausse alerte par jour) |
 | Contrôle | C-MAPSS FD002 : segmentation de la phase 3 testée sur 6 conditions connues (`06_controle_cmapss`) | ❌ Échec publié : sous-découpage, ARI médian 0,13 |
 | 6 | Rapport et soutenance | ⏳ À venir |
