@@ -94,5 +94,5 @@ Les notebooks s'exécutent dans l'ordre : `01_eda_qualite` → `02_nettoyage` �
 | 3 | Segmentation des régimes (`03_regimes`) + correctifs phases 1–2 | ✅ Terminé |
 | 4 | Détection et filtre anomalie / bruit (`04_detection`) | ✅ Terminé : résultat négatif (F1 ≤ 0,16), voir les constats du notebook|
 | 5 | Signaux précurseurs (`05_precurseurs`, `05b_precurseurs_capteurs`) | ✅ Terminé : aucun précurseur fiable (régime 2/7 ; capteurs du pli jusqu'à 5/7 mais plus d'1 fausse alerte par jour) |
-| Contrôle | C-MAPSS FD002 : segmentation de la phase 3 testée sur 6 conditions connues (`06_controle_cmapss`) | ❌ Échec publié : sous-découpage, ARI médian 0,13 |
+| Contrôle | C-MAPSS FD002 : segmentation de la phase 3 testée sur 6 conditions connues (`06_controle_cmapss`) | ✅ Réalisé : critère non atteint, la segmentation sous-découpe (ARI médian 0,13), limite documentée |
 | 6 | Rapport et soutenance | ⏳ À venir |
