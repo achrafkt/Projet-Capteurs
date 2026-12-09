@@ -14,7 +14,7 @@ Détection d'anomalies et de signaux précurseurs de panne sur des séries tempo
 
 **Résultat clé de la phase 3.** Deux régimes nets ressortent : un régime nominal (79 % du temps) et un régime où le bloc `sensor_14`–`sensor_33` est bas (21 %). Ce second régime couvre 73 à 100 % de la fenêtre pré-panne de 3 pannes sur 7. Normaliser les détecteurs par régime effacerait donc ce signal. Les seuils par régime sont pour cette raison évalués en ablation, et non appliqués par défaut.
 
-**Phase 4 (en cours de révision).** Sept détecteurs (MAD, CUSUM, PCA sur T², PCA sur SPE, PCA sur SPE à deux blocs de capteurs, Isolation Forest, LOF) sont évalués sous six configurations du filtre anomalie / bruit, en *leave-one-failure-out* sur les 7 pannes, avec un contrôle chronologique. La première exécution a révélé une faille de comptage du protocole : un détecteur en alerte continue pendant des semaines (CUSUM) passait pour presque sans fausse alerte. Le comptage et le CUSUM ont été corrigés le 2026-12-06 (journal du protocole) ; les résultats chiffrés seront publiés après la nouvelle exécution du notebook `04_detection`.
+**Phase 4 (terminée).** Sept détecteurs (MAD, CUSUM, PCA sur T², PCA sur SPE, PCA sur SPE à deux blocs de capteurs, Isolation Forest, LOF) sont évalués sous six configurations du filtre anomalie / bruit, en *leave-one-failure-out* sur les 7 pannes, avec un contrôle chronologique, après la correction du comptage des alertes du 2026-12-06. Résultat négatif : F1 ≤ 0,13, précision ≤ 7 %, PR-AUC proche de la prévalence (0,23 à 0,35 contre 0,27), et le filtre n'améliore pas la précision. Voir les constats du notebook `04_detection`.
 
 ## Données
 
