@@ -70,6 +70,23 @@ def test_mad_score_monte_sur_un_point_aberrant_et_nan_sur_pas_invalide():
     assert s.index.equals(Y.index)
 
 
+def test_mad_non_plafonne_les_autres_detecteurs_restent_bornes():
+    from src.config import DETECT_CLIP
+
+    X = _normal_frame()
+    Y = X.iloc[:2].copy()
+    Y.iloc[0, 2] = 1e4  # déviation énorme d'un seul capteur : |z| bien au-delà de 20
+    # MAD par défaut : |z| non plafonné, le score dépasse la borne.
+    assert MADDetector().fit(X).score(Y).iloc[0] > DETECT_CLIP
+    # Ancien comportement, avec la borne : score saturé.
+    assert MADDetector(clip=DETECT_CLIP).fit(X).score(Y).iloc[0] == pytest.approx(DETECT_CLIP)
+    # Les autres détecteurs gardent DETECT_CLIP sur leurs z-scores.
+    for det in (CUSUMDetector(), PCADetector("spe"), IForestDetector(), LOFDetector()):
+        det.fit(X)
+        assert det.z_.clip == DETECT_CLIP
+        assert det.z_.transform(Y).abs().to_numpy().max() <= DETECT_CLIP
+
+
 def test_cusum_cumule_une_derive_lente_et_se_remet_a_zero():
     X = _normal_frame()
     det = CUSUMDetector().fit(X)

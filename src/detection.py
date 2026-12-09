@@ -131,9 +131,23 @@ class Detector:
 # ---------------------------------------------------------------------------- détecteurs
 
 class MADDetector(Detector):
-    """Score = plus grand écart robuste ``max_j |z_j|`` : un seul capteur suffit à le faire monter."""
+    """Score = plus grand écart robuste ``max_j |z_j|`` : un seul capteur suffit à le faire monter.
+
+    Par défaut, ``|z|`` **n'est pas plafonné** (``clip=inf`` ; le plancher d'échelle reste appliqué).
+    Avec la borne ``DETECT_CLIP``, le score saturait à 20 sur une part des pas d'entraînement :
+    le seuil valait ce plafond et aucune alerte n'était possible (journal du 2026-12-09).
+    ``clip=DETECT_CLIP`` redonne l'ancien comportement (non utilisé : phase 4 et précurseur
+    « capteurs choisis dans le pli » de la phase 5 utilisent tous deux le score non plafonné).
+    """
 
     name = "mad"
+
+    def __init__(self, clip: float = np.inf):
+        self.clip = clip
+
+    def fit(self, X: pd.DataFrame) -> "MADDetector":
+        self.z_ = RobustZ(clip=self.clip).fit(X)
+        return self
 
     def _fit(self, X, Z):
         pass

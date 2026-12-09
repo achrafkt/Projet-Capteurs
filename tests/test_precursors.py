@@ -271,6 +271,19 @@ def test_selection_ne_voit_pas_la_fenetre_du_cycle_de_test():
     pd.testing.assert_frame_equal(a, b)
 
 
+def test_score_du_precurseur_capteurs_non_plafonne():
+    """Comme le MAD de la phase 4, le score (max des |z| retenus) n'est pas borné à DETECT_CLIP."""
+    from src.config import DETECT_CLIP
+
+    X, status, events, zones, cycles = _drift_study()
+    X2 = X.copy()
+    step = X.index[((cycles == 2) & (zones == "normal")).to_numpy()][10]
+    X2.loc[step, "sensor_00"] += 1e4          # capteur retenu dans tous les plis
+    res = run_selected_sensors_lofo(X2, zones, cycles, events, config_names=("brut",), verbose=False)
+    score = res.detail[(selected_sensors_name(), "brut", 2)]["score"]
+    assert score.loc[step] > DETECT_CLIP
+
+
 def test_selection_chronologique_ne_voit_que_les_cycles_anterieurs():
     X, status, events, zones, cycles = _drift_study()
     res = run_selected_sensors_lofo(X, zones, cycles, events, config_names=("brut",),

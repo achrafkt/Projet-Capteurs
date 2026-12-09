@@ -340,6 +340,7 @@ def run_selected_sensors_lofo(
         selection.append(ranking.head(n_sensors).assign(pli=k))
 
         ctx = build_context(X, k, train, test, regime_ks=regime_ks)
+        # |z| non plafonné, comme le MAD de la phase 4 (journal du 2026-12-09).
         detector = MADDetector().fit(X.loc[train, chosen])
         score = detector.score(X[chosen], reset=excluded).to_numpy()
         for cfg in configs:
