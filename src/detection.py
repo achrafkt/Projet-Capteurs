@@ -136,7 +136,8 @@ class MADDetector(Detector):
     Par défaut, ``|z|`` **n'est pas plafonné** (``clip=inf`` ; le plancher d'échelle reste appliqué).
     Avec la borne ``DETECT_CLIP``, le score saturait à 20 sur une part des pas d'entraînement :
     le seuil valait ce plafond et aucune alerte n'était possible (journal du 2026-12-09).
-    ``clip=DETECT_CLIP`` redonne l'ancien comportement, gardé par le précurseur de la phase 5.
+    ``clip=DETECT_CLIP`` redonne l'ancien comportement (non utilisé : phase 4 et précurseur
+    « capteurs choisis dans le pli » de la phase 5 utilisent tous deux le score non plafonné).
     """
 
     name = "mad"

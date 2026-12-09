@@ -36,7 +36,6 @@ from sklearn.metrics import average_precision_score
 from src.config import (
     ALERT_MERGE_GAP,
     BLOCK_RANGE,
-    DETECT_CLIP,
     MAX_FALSE_ALARMS_PER_DAY,
     PRE_FAILURE_WINDOW,
     PRECURSOR_ALERT,
@@ -341,8 +340,8 @@ def run_selected_sensors_lofo(
         selection.append(ranking.head(n_sensors).assign(pli=k))
 
         ctx = build_context(X, k, train, test, regime_ks=regime_ks)
-        # Borne gardée : précurseur fixé et exécuté avec elle (journal du 2026-12-09).
-        detector = MADDetector(clip=DETECT_CLIP).fit(X.loc[train, chosen])
+        # |z| non plafonné, comme le MAD de la phase 4 (journal du 2026-12-09).
+        detector = MADDetector().fit(X.loc[train, chosen])
         score = detector.score(X[chosen], reset=excluded).to_numpy()
         for cfg in configs:
             q, thr, train_rate, ok = choose_threshold(score, ctx, cfg, grid, merge_steps, step, max_fa)
