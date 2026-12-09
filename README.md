@@ -86,5 +86,5 @@ Les notebooks s'exécutent dans l'ordre : `01_eda_qualite` → `02_nettoyage` �
 | 2 | Nettoyage (`02_nettoyage`) | ✅ Terminé |
 | 3 | Segmentation des régimes (`03_regimes`) + correctifs phases 1–2 | ✅ Terminé |
 | 4 | Détection et filtre anomalie / bruit (`04_detection`) | ✅ Terminé : résultat négatif (F1 ≤ 0,13), voir les constats du notebook|
-| 5 | Signaux précurseurs | ⏳ À venir |
+| 5 | Signaux précurseurs (`05_precurseurs`, `05b_precurseurs_capteurs`) | ✅ Terminé : aucun précurseur fiable (régime 2/7 ; capteurs du pli jusqu'à 5/7 mais plus d'1 fausse alerte par jour) |
 | 6 | Rapport et soutenance | ⏳ À venir |
