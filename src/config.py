@@ -32,6 +32,12 @@ MAX_FALSE_ALARMS_PER_DAY = 1.0
 CMAPSS_PRE_FAILURE_CYCLES = 30
 CMAPSS_HEALTHY_RUL = 125
 
+# Contrôle des régimes sur C-MAPSS FD002 (notebook 06, journal du 2026-12-06)
+CMAPSS_N_SPLITS = 5             # GroupKFold par moteur
+CMAPSS_N_CONDITIONS = 6         # conditions opératoires réelles de FD002
+CMAPSS_K_RANGE_WIDE = (2, 10)   # analyse secondaire (b) : plage de k élargie
+CMAPSS_PASS_ARI = 0.9           # critère : ARI médian minimal (et k = 6 dans tous les plis)
+
 # Critères de qualité capteur (notebook 01)
 DEAD_NAN_RATIO = 0.50       # capteur mort si >= 50 % de NaN
 DEAD_MODE_RATIO = 0.95      # capteur mort si une seule valeur couvre >= 95 % des mesures
