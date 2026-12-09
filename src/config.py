@@ -54,4 +54,24 @@ REGIME_ENVELOPE_Q = 0.995     # quantile de distance au centre : au-delà, « ho
 REGIME_MIN_DURATION = "1h"    # un changement de régime n'est confirmé qu'après cette durée
 REGIME_TRANSITION = "30min"   # zone masquée après chaque changement de régime confirmé
 
+# Détection et filtre anomalie / bruit (notebook 04)
+# Tous ces réglages sont fixés a priori : aucun n'est ajusté sur un cycle de test.
+DETECT_RESAMPLE = REGIME_RESAMPLE  # les détecteurs travaillent sur les mêmes médianes de 10 min
+DETECT_CLIP = 20.0           # borne des z-scores robustes (plus large que pour les régimes)
+SCALE_FLOOR_FRAC = 0.01      # échelle minimale d'un capteur : 1 % de |médiane| (évite la saturation)
+PCA_VARIANCE = REGIME_PCA_VARIANCE
+PCA_LIMIT_Q = 0.99           # quantile d'entraînement qui normalise T² et SPE
+BLOCK_RANGE = (14, 33)       # bloc de capteurs qui bascule en bloc (phase 3), pour la PCA séparée
+CUSUM_DRIFT = 0.5            # dérive tolérée par pas (en écarts robustes)
+CUSUM_CAP = float("inf")     # pas de plafond : un plafond crée des ex æquo au maximum
+CUSUM_HALF_LIFE = "6h"       # oubli : sans nouvel écart, la somme est divisée par 2 toutes les 6 h
+CUSUM_BASELINE = "24h"       # le CUSUM mesure l'écart à la médiane des dernières 24 h
+IFOREST_TREES = 200
+LOF_NEIGHBORS = 35
+PERSISTENCE = "30min"        # une alerte n'est retenue qu'après cette durée d'alerte continue
+COHERENCE_Z = 3.5            # un capteur « dévie » si |z| dépasse ce seuil
+COHERENCE_MIN_SENSORS = 3    # nombre minimal de capteurs déviants simultanément
+MIN_REGIME_TRAIN_POINTS = 100  # en dessous, un régime utilise le seuil global
+THRESHOLD_GRID = (0.50, 0.99995, 150)  # quantiles testés pour le seuil : début, fin, nombre
+
 RANDOM_STATE = 42

@@ -62,8 +62,8 @@ Les alertes binaires sont regroupées en **épisodes** : séquences contiguës d
 si elles sont séparées de moins de `ALERT_MERGE_GAP`.
 
 Classement d'un épisode :
-- **TP** s'il recoupe la fenêtre pré-panne d'une panne.
-- **FP** s'il recoupe la zone `normal` sans recouper aucune fenêtre pré-panne.
+- **TP** s'il recoupe la fenêtre pré-panne d'une panne **et** commence au plus 2W avant `t_f`. Un épisode déjà en cours plus tôt est un FP.
+- **FP** sinon, s'il recoupe la zone `normal`. Un épisode FP compte **une fausse alerte par jour entamé** de durée (un épisode de 20 min compte 1, un épisode continu de 4 semaines compte 28).
 - **Ignoré** s'il est entièrement en zone `excluded` ou `censored`.
 - Les FP situés dans `[t_f − 2W, t_f − W[` sont aussi comptés à part comme **alertes précoces**.
   Ce sont des signaux précurseurs possibles, à analyser en phase 5. Ils restent des FP pour les métriques.
@@ -71,10 +71,11 @@ Classement d'un épisode :
 | Métrique | Définition |
 |---|---|
 | **Rappel** | pannes détectées (au moins un épisode TP) / pannes testées |
-| **Précision** | épisodes TP / (épisodes TP + FP) |
+| **Précision** | pannes détectées / (pannes détectées + FP) : plusieurs épisodes dans la même fenêtre comptent une fois |
 | **F1 événementiel** | moyenne harmonique de la précision et du rappel ci-dessus |
 | **Délai d'anticipation** | `t_f − début du premier épisode TP`, borné à W. Médiane, min et max sur les pannes détectées |
-| **Fausses alertes par jour** | épisodes FP / durée de la zone `normal` évaluée (en jours) |
+| **Fausses alertes par jour** | FP (pondérés par la durée, ci-dessus) / durée de la zone `normal` évaluée (en jours). Le seuil d'entraînement utilise le même comptage |
+| **Part du temps normal en alerte** | durée en alerte dans la zone `normal` / durée de la zone `normal`, publiée à côté |
 | **PR-AUC** | `average_precision_score` **par point**, sur le score continu, en zones `normal` et `pre_failure` uniquement. Indépendante du seuil. Toujours la comparer à la **prévalence** des positifs (score d'un modèle aléatoire) |
 
 Agrégation sur les 7 plis : les épisodes TP et FP et les durées sont **additionnés sur tous les plis**
@@ -109,3 +110,11 @@ Un filtre utile réduit fortement les fausses alertes par jour pour une perte de
 | 2026-11-17 | `sensor_50` exclu des variables, décision prise sur tout le jeu | Exclusion structurelle, pas une statistique apprise : le capteur cesse d'émettre le 2018-07-09 (100 % de NaN en août) et manquerait entièrement dans les cycles de test 6 et 7 |
 | 2026-11-17 | Régimes appris dans chaque pli (`RegimeModel().fit(X[train])`). Le « seuil par régime » de la couche de filtrage n'est plus le défaut : il passe en ablation (avec et sans, k = 2 et k = 3) | Phase 3 : le régime 1 (bloc `sensor_14`–`33` bas) couvre 73 à 100 % des fenêtres pré-panne des pannes 1, 2 et 5. Normaliser par régime effacerait ce signal |
 | 2026-11-17 | Interdiction de choisir des capteurs ou des variables à partir des cartes de chaleur de la phase 1 pour les évaluer ensuite sur les mêmes pannes | Ces cartes voient les 7 pannes : s'en servir pour choisir, puis évaluer en LOFO sur les mêmes pannes, serait une fuite de sélection. Tout choix de variables se fait dans le pli |
+| 2026-12-05 | Phase 4 : détecteurs et filtre travaillent sur les médianes de 10 min (`DETECT_RESAMPLE`), comme les régimes et les zones du protocole | Coût de calcul (LOF, Isolation Forest, PCA sur environ 22 000 pas au lieu de 220 000) et même grille temporelle que la phase 3 |
+| 2026-12-05 | Hyperparamètres de la phase 4 fixés a priori dans `src/config.py` : persistance 30 min, cohérence d'au moins 3 capteurs avec z supérieur à 3,5 en valeur absolue, CUSUM (dérive 0,5, plafond 50, supprimé le jour même : voir la ligne CUSUM ci-dessous), PCA à 90 % de variance, LOF à 35 voisins, 200 arbres. Aucun n'est réglé sur un cycle de test | Section 4 : hyperparamètres fixés a priori ou réglés par un LOFO interne. Valeurs à valider ensemble avant la première exécution |
+| 2026-12-05 | Échelle des z-scores des détecteurs : MAD, plancher à 1 % de la valeur absolue de la médiane, bornée à 20 | Conséquence 5 de la phase 3 : sans plancher, le z-score sature sur des capteurs très stables pour des écarts de 2 à 3 % |
+| 2026-12-05 | Seuil : plus petit quantile (grille de 0,50 à 0,99995) dont le taux d'épisodes d'alerte sur les scores d'entraînement reste d'au plus 1 par jour, avec le filtre appliqué dans la boucle. Les scores d'entraînement sont calculés en échantillon | Application de la section 4. Limite assumée : un modèle flexible note moins sévèrement les points qu'il a vus, donc les fausses alertes par jour du test peuvent dépasser 1 ; elles sont rapportées telles quelles |
+| 2026-12-05 | Filtre rendu causal : la persistance retient l'alerte au pas où la série atteint la durée exigée (retard de persistance moins un pas). Les alertes hors zones `normal` et `pre_failure` sont supprimées avant la persistance. Ablation en six configurations : brut, persistance, persistance + cohérence, complet, complet + seuil par régime avec k = 2, avec k = 3 | Section 5 (ablation obligatoire) et décision de la phase 3 sur le seuil par régime |
+| 2026-12-05 | CUSUM calculé sur l'écart du z-score à la médiane glissante des 24 dernières heures (`CUSUM_BASELINE`, causale), et non sur le z-score brut. Les pas d'arrêt machine remettent la somme à zéro et sont exclus de la référence | Constaté à la première exécution : sur le z-score brut, un régime inhabituel qui dure (régime 1, jusqu'à 9 jours) bloque la somme à son plafond. Le quantile d'entraînement vaut alors le plafond, le seuil est inatteignable et le détecteur ne produit aucune alerte dans aucun pli. La correction répond à un défaut de fonctionnement (aucune alerte), pas à une performance jugée insuffisante : aucun réglage n'a été fait pour améliorer un score |
+| 2026-12-06 | Comptage des épisodes (section 5) : un TP doit commencer au plus 2W avant `t_f` ; un FP compte une fausse alerte par jour entamé de durée, à l'entraînement (choix du seuil) comme au test ; précision calculée par panne ; part du temps normal en alerte publiée | Faille du protocole révélée par la phase 4 : CUSUM restait en alerte jusqu'à 4 semaines d'affilée (pli 3), ce qui comptait comme 1 TP et 0 FP. Son seuil retombait au quantile 0,50 dans les 7 plis, et la précision gonflait quand le filtre découpait une alerte en morceaux. La règle corrige la mesure, pas un détecteur, et s'applique à tous |
+| 2026-12-06 | CUSUM : oubli exponentiel des sommes, demi-vie 6 h (`CUSUM_HALF_LIFE`), fixée a priori | Sans oubli, la somme ne redescend que de la dérive (0,5 par pas) : plus de 50 jours pour revenir à zéro après un pic à 3 700. Avec 6 h, elle revient sous 1 % de son pic en environ 40 h, sous la fenêtre de 48 h. Correction d'un défaut de fonctionnement, pas d'un score |

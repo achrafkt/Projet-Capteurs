@@ -14,6 +14,8 @@ Détection d'anomalies et de signaux précurseurs de panne sur des séries tempo
 
 **Résultat clé de la phase 3.** Deux régimes nets ressortent : un régime nominal (79 % du temps) et un régime où le bloc `sensor_14`–`sensor_33` est bas (21 %). Ce second régime couvre 73 à 100 % de la fenêtre pré-panne de 3 pannes sur 7. Normaliser les détecteurs par régime effacerait donc ce signal. Les seuils par régime sont pour cette raison évalués en ablation, et non appliqués par défaut.
 
+**Phase 4 (terminée).** Sept détecteurs (MAD, CUSUM, PCA sur T², PCA sur SPE, PCA sur SPE à deux blocs de capteurs, Isolation Forest, LOF) sont évalués sous six configurations du filtre anomalie / bruit, en *leave-one-failure-out* sur les 7 pannes, avec un contrôle chronologique, après la correction du comptage des alertes du 2026-12-06. Résultat négatif : F1 ≤ 0,13, précision ≤ 7 %, PR-AUC proche de la prévalence (0,23 à 0,35 contre 0,27), et le filtre n'améliore pas la précision. Voir les constats du notebook `04_detection`.
+
 ## Données
 
 | Rôle | Jeu | Source | Emplacement attendu |
@@ -32,7 +34,7 @@ Les données ne sont **pas versionnées** (voir `.gitignore`). Télécharge-les 
 | Qualité des données | Profil de qualité, détection des capteurs morts ou suspects, tests de stationnarité ADF/KPSS |
 | Nettoyage | Retrait des capteurs morts, détection des valeurs figées, comblement des trous courts |
 | Régimes de fonctionnement | PCA + KMeans (k choisi par silhouette), confirmation causale, détection des transitions, appris dans chaque pli |
-| Détection | MAD, CUSUM, PCA (T² de Hotelling, SPE), Isolation Forest, LOF |
+| Détection | MAD, CUSUM (écart à la médiane glissante de 24 h), PCA (T² de Hotelling, SPE, avec une variante à deux blocs de capteurs), Isolation Forest, LOF |
 | Filtrage anomalie / bruit | Persistance, cohérence entre capteurs, masquage des transitions ; seuils par régime en ablation |
 | Évaluation | *Leave-one-failure-out* sur les 7 pannes, métriques par épisode, contrôle chronologique |
 | Optionnel | HMM, autoencodeur LSTM, tableau de bord Streamlit |
@@ -46,12 +48,15 @@ data/raw/          données brutes (non versionnées)
 data/processed/    données nettoyées (non versionnées)
 notebooks/         orchestration et visualisation uniquement
 src/               toute la logique réutilisable
-  config.py        chemins, paramètres du protocole, seuils de qualité
+  config.py        chemins, paramètres du protocole, seuils de qualité et de détection
   data_loading.py  chargement Pump et C-MAPSS
   events.py        pannes, fenêtres pré-panne, zones, cycles et plis LOFO
   quality.py       profil de qualité, capteurs morts ou suspects, ADF/KPSS
   cleaning.py      nettoyage (capteurs morts, valeurs figées, trous courts)
   regimes.py       segmentation des régimes (PCA + KMeans), transitions
+  detection.py     détecteurs : MAD, CUSUM, PCA (T², SPE), Isolation Forest, LOF
+  filtering.py     filtre anomalie / bruit : persistance, cohérence, transitions, seuil par régime
+  evaluation.py    épisodes, seuils, métriques, LOFO et ablation
   viz.py           figures
 reports/           protocole, figures, tables
 tests/             tests unitaires (pytest, données synthétiques)
@@ -70,7 +75,7 @@ pytest                            # vérifie src/ sur données synthétiques
 jupyter lab                       # puis notebooks/01_eda_qualite.ipynb
 ```
 
-Les notebooks s'exécutent dans l'ordre : `01_eda_qualite` → `02_nettoyage` → `03_regimes`.
+Les notebooks s'exécutent dans l'ordre : `01_eda_qualite` → `02_nettoyage` → `03_regimes` → `04_detection`.
 
 ## Avancement
 
@@ -80,6 +85,6 @@ Les notebooks s'exécutent dans l'ordre : `01_eda_qualite` → `02_nettoyage` �
 | 1 | EDA et qualité (`01_eda_qualite`) | ✅ Terminé |
 | 2 | Nettoyage (`02_nettoyage`) | ✅ Terminé |
 | 3 | Segmentation des régimes (`03_regimes`) + correctifs phases 1–2 | ✅ Terminé |
-| 4 | Détection et filtre anomalie / bruit | 🔄 En cours |
+| 4 | Détection et filtre anomalie / bruit (`04_detection`) | ✅ Terminé : résultat négatif (F1 ≤ 0,13), voir les constats du notebook|
 | 5 | Signaux précurseurs | ⏳ À venir |
 | 6 | Rapport et soutenance | ⏳ À venir |
