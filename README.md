@@ -66,16 +66,23 @@ Choix de conception : toute la logique vit dans `src/` et est couverte par des t
 
 ## Installation
 
+Python 3.11 à 3.14.
+
 ```bash
 python -m venv .venv
 .venv\Scripts\activate           # Windows
 # source .venv/bin/activate      # Linux / macOS
 pip install -r requirements.txt
-pytest                            # vérifie src/ sur données synthétiques
+python -m pytest                  # vérifie src/ sur données synthétiques
 jupyter lab                       # puis notebooks/01_eda_qualite.ipynb
 ```
 
-Les notebooks s'exécutent dans l'ordre : `01_eda_qualite` → `02_nettoyage` → `03_regimes` → `04_detection`.
+Données à placer avant d'exécuter les notebooks (elles ne sont pas versionnées) :
+
+- `data/raw/sensor.csv` : Pump Sensor Data, Kaggle `nphantawee/pump-sensor-data` ;
+- `data/raw/CMAPSS/{train,test,RUL}_FD002.txt` : NASA C-MAPSS, Kaggle `behrad3d/nasa-cmaps`.
+
+Les notebooks s'exécutent dans l'ordre : `01_eda_qualite` → `02_nettoyage` → `03_regimes` → `04_detection` → `05_precurseurs` → `05b_precurseurs_capteurs` → `06_controle_cmapss`.
 
 ## Avancement
 
